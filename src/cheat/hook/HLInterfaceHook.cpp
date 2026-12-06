@@ -67,6 +67,17 @@ bool CHLInterfaceHook::install_steam_interfaces()
 		return true; // TODO: Do we need this on such builds?
 	}
 
+	//
+	// non-steam clients (such as NextClient) don't load steamclient.dll at all.
+	// the steam interfaces are only used for friends/avatars related features,
+	// which don't make sense there, so skip them instead of erroring out.
+	//
+	if (!g_libloader_i->get_target_loaded_dll_base_address(L"steamclient.dll"))
+	{
+		CConsole::the().warning("steamclient.dll is not loaded (non-steam game?), skipping steam interfaces.");
+		return true;
+	}
+
 	if (!install_single_hook(&m_ISteamClient, L"steamclient.dll", STEAMCLIENT_INTERFACE_VERSION)) return false;
 
 	auto hSteamPipe = m_ISteamClient->CreateSteamPipe();

@@ -35,6 +35,8 @@ extern VarInteger world_visuals_dimlight;
 extern VarBoolean world_visuals_dimlight_sky;
 extern VarBoolean world_visuals_dimlight_world;
 extern VarBoolean world_visuals_rainbow;
+extern VarBoolean world_visuals_no_fog;
+extern VarBoolean world_visuals_fullbright;
 
 extern VarBoolean world_visuals_fog;
 extern VarColor world_visuals_fog_color;

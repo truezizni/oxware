@@ -42,6 +42,8 @@ extern VarBoolean esp_player_name;
 extern VarBoolean esp_player_enemy;
 extern VarBoolean esp_player_teammates;
 extern VarBoolean esp_player_details;
+extern VarBoolean esp_player_draw_stale;
+extern VarFloat esp_player_stale_time;
 
 extern VarBoolean esp_sound_enable;
 extern VarFloat esp_sound_interval;

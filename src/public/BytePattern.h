@@ -97,6 +97,46 @@ public:
 		return nullptr;
 	}
 
+	// same as search_in_loaded_address_space, but searches inside a raw in-memory
+	// buffer (such as a module's on-disk file image) instead of the live address
+	// space. returns the offset of the match inside the buffer (pattern offset
+	// included), or 0 when not found.
+	uintptr_t search_in_buffer(const uint8_t* data, size_t length) const
+	{
+		if (length < m_pattern.length())
+		{
+			return 0;
+		}
+
+		for (size_t i = 0; i <= length - m_pattern.length(); i++)
+		{
+			bool found = true;
+			for (size_t k = 0; k < m_pattern.length(); k++)
+			{
+				if (m_mask[k] != 'x')
+				{
+					continue;
+				}
+
+				uint8_t pat = m_pattern[k];
+				uint8_t buf = data[i + k];
+
+				if (pat != buf)
+				{
+					found = false;
+					break;
+				}
+			}
+
+			if (found)
+			{
+				return i + m_offset;
+			}
+		}
+
+		return 0;
+	}
+
 	bool empty() const
 	{
 		return m_pattern.empty() || m_mask.empty();

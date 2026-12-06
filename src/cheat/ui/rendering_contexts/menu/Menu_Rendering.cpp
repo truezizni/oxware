@@ -142,6 +142,8 @@ void MenuChilden::Rendering::ModelChams::contents()
 		g_gui_widgets_i->add_separtor_with_text("Properties");
 		CUIMenuWidgets::the().add_checkbox("Flat-shaded", &mdlchams_flatshaded);
 		CUIMenuWidgets::the().add_checkbox("Blend", &mdlchams_blend);
+		CUIMenuWidgets::the().add_checkbox("Wallhook", &mdlchams_wallhook,
+										   "Draws the chammed models through walls. Enable the T/CT chams above for a full wallhack.");
 
 		g_gui_widgets_i->add_spacing();
 		CUIMenuWidgets::the().add_checkbox("Rainbow colors", &mdlchams_rainbow);

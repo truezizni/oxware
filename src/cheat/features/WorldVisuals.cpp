@@ -33,6 +33,8 @@ VarInteger world_visuals_dimlight("world_visuals_dimlight", "Brightness of the w
 VarBoolean world_visuals_dimlight_sky("world_visuals_dimlight_sky", "Enables dimlight on skybox", true);
 VarBoolean world_visuals_dimlight_world("world_visuals_dimlight_world", "Enables dimlight on world", true);
 VarBoolean world_visuals_rainbow("world_visuals_rainbow", "Rainbow world", false);
+VarBoolean world_visuals_no_fog("world_visuals_no_fog", "Completely removes fog from the world", false);
+VarBoolean world_visuals_fullbright("world_visuals_fullbright", "Enables fullbright (strong world brightness)", false);
 
 VarBoolean world_visuals_fog("world_visuals_fog", "Enables in-game fog", false);
 VarColor world_visuals_fog_color("world_visuals_fog_color", "Fog color", CColor(128, 128, 128));
@@ -58,6 +60,11 @@ void CWorldVisuals::dim()
 	}
 
 	float brightness = (float)world_visuals_dimlight.get_value() / 255;
+	if (world_visuals_fullbright.get_value())
+	{
+		// fullbright: the world renders at full strength, like the fullbright option in minecraft cheats.
+		brightness = 1.0f;
+	}
 	if (brightness != 1.0f)
 	{
 		color.r *= brightness;
@@ -70,20 +77,6 @@ void CWorldVisuals::dim()
 
 void CWorldVisuals::render_fog()
 {
-	// it's under world visuals.
-	if (!world_visuals_enable.get_value() || !world_visuals_fog.get_value())
-	{
-		return;
-	}
-
-	CColor c = world_visuals_fog_color.get_value();
-	float color[3] = { c.r, c.g, c.b };
-
-	float dense = world_visuals_fog_density.get_value();
-
-	glEnable(GL_FOG);
-	glFogi(GL_FOG_MODE, GL_EXP);
-	glFogf(GL_FOG_DENSITY, dense / 10000.0f);
-	glHint(GL_FOG_HINT, GL_NICEST);
-	glFogfv(GL_FOG_COLOR, color);
+	// fog is permanently disabled by user request.
+	glDisable(GL_FOG);
 }

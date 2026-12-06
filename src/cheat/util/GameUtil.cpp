@@ -91,13 +91,19 @@ void CGameUtil::reset_all_in_states()
 	}
 }
 
-bool CGameUtil::world_to_screen(Vector world, Vector2D& screen)
+bool CGameUtil::world_to_screen(Vector world, Vector2D& screen, bool allow_offscreen)
 {
+	// non-finite world coordinates would poison the whole projection chain
+	if (!world.IsValid())
+	{
+		return false;
+	}
+
 	hl::qboolean z_clipped = CMemoryHookMgr::the().cl_enginefuncs()->pTriAPI->WorldToScreen(world, screen);
 
 	// get the real screen size. in fullscreen, the monitor size and in windowed mode, the window size.
 	Vector2D screen_size = CVideoModeUtil::the().get_real_screen_size();
-	if (screen_size.IsZero())
+	if (screen_size.IsZero() || !screen_size.IsValid())
 	{
 		return false;
 	}
@@ -106,17 +112,26 @@ bool CGameUtil::world_to_screen(Vector world, Vector2D& screen)
 
 	if (z_clipped)
 	{
+		// the point is behind the camera plane, the projection is mirrored garbage here.
 		return false;
 	}
 
-	// transform to screen scale if withing bounds (-1, +1)
-	if (screen.x < 1.0f && screen.x > -1.0f && 
-		screen.y < 1.0f && screen.y > -1.0f)
+	// the engine's projection can produce NaN/Inf for degenerate view setups; these values
+	// would later reach ImGui and crash the renderer, so reject them here.
+	if (!screen.IsValid())
+	{
+		return false;
+	}
+
+	// transform to screen scale. if within bounds (-1, +1), unless the caller wants offscreen
+	// points as well (the projection stays linear there, so it's still correct).
+	if (allow_offscreen || (screen.x < 1.0f && screen.x > -1.0f && 
+		screen.y < 1.0f && screen.y > -1.0f))
 	{
 		screen.x = (screen.x * (screen_size.x / 2.f)) + (screen_size.x / 2.f) + blackbars_x_offset;
 		screen.y = (-screen.y * (screen_size.y / 2.f)) + (screen_size.y / 2.f);
 
-		return true;
+		return screen.IsValid();
 	}
 
 	return false;
@@ -185,14 +200,16 @@ appid_translation_t g_appid_translation_table[] =
 
 unsigned int CGameUtil::get_current_app_id()
 {
-	// TODO: This may not work on custom launchers.
-
 	auto cmdline = GetCommandLineA();
 
-	// the -game launch option always gets appended, even if we don't specify it.
+	// the -game launch option always gets appended by steam, but custom launchers (like NextClient) don't pass it at all.
 	auto parse_game_string = [](const std::string& cmdline) -> std::string
 	{
 		auto pos = cmdline.find("-game");
+		if (pos == std::string::npos)
+		{
+			return {};
+		}
 
 		auto gamedir_begin_pos = pos + (sizeof("-game") - 1) + 1;
 		auto gamedir_end_pos = cmdline.find(" ", gamedir_begin_pos + 1);
@@ -201,17 +218,34 @@ unsigned int CGameUtil::get_current_app_id()
 	};
 
 	auto current_gamedir = parse_game_string(cmdline);
-	if (current_gamedir.empty())
+	if (!current_gamedir.empty())
 	{
-		// this shouldn't really happen.
-		return 0;
+		for (int i = 0; i < Q_ARRAYSIZE(g_appid_translation_table); i++)
+		{
+			if (!stricmp(g_appid_translation_table[i].gamedir, current_gamedir.c_str()))
+			{
+				return g_appid_translation_table[i].appid;
+			}
+		}
 	}
 
-	for (int i = 0; i < Q_ARRAYSIZE(g_appid_translation_table); i++)
+	//
+	// custom launchers don't have '-game' inside the command line. detect the game dir by
+	// looking at the folder hierarchy next to the game executable.
+	//
+	char exe_path[MAX_PATH];
+	if (GetModuleFileNameA(NULL, exe_path, MAX_PATH))
 	{
-		if (!stricmp(g_appid_translation_table[i].gamedir, current_gamedir.c_str()))
+		std::filesystem::path exe_dir = std::filesystem::path(exe_path).parent_path();
+
+		for (int i = 0; i < Q_ARRAYSIZE(g_appid_translation_table); i++)
 		{
-			return g_appid_translation_table[i].appid;
+			if (std::filesystem::exists(exe_dir / g_appid_translation_table[i].gamedir))
+			{
+				CConsole::the().info("No '-game' in the command line. Detected the game dir '{}' next to the executable.",
+									 g_appid_translation_table[i].gamedir);
+				return g_appid_translation_table[i].appid;
+			}
 		}
 	}
 

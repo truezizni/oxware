@@ -446,6 +446,13 @@ void CUIPlayerList::update_avatars(int id, cached_player_info_t& cached_player)
 	}
 
 	// get 64x64 avatar picture
+	if (!CHLInterfaceHook::the().ISteamFriends() || !CHLInterfaceHook::the().ISteamUtils())
+	{
+		// non-steam game, steam interfaces aren't available.
+		cached_player.m_avatar_picture = m_avatar_not_found;
+		return;
+	}
+
 	int image_id = CHLInterfaceHook::the().ISteamFriends()->GetLargeFriendAvatar(cached_player.m_steam3_id.m_unAll64Bits);
 	if (image_id == 0) // no avatar is set, use default one
 	{

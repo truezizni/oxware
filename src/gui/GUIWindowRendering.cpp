@@ -82,17 +82,36 @@ CGUIWindowRendering::~CGUIWindowRendering()
 
 void CGUIWindowRendering::render_text(ImDrawList* current, ImFont* font, const Vector2D& at, const CColor& color, const std::string& what)
 {
+	if (!at.IsValid())
+	{
+		return;
+	}
+
 	current->AddText(font, font->FontSize, at, color.as_u32(), what.c_str());
 }
 
 void CGUIWindowRendering::render_line(ImDrawList* current, const Vector2D& from, const Vector2D& to, const CColor& color, float thicc)
 {
+	if (!from.IsValid() || !to.IsValid() || !isfinite(thicc))
+	{
+		return;
+	}
+
 	current->AddLine(from, to, color.as_u32(), thicc);
 }
 
 void CGUIWindowRendering::render_text_with_background(ImDrawList* current, ImFont* font, const Vector2D& at, const CColor& color, const std::string& what)
 {
+	if (!at.IsValid())
+	{
+		return;
+	}
+
 	auto label_size = g_gui_fontmgr_i->calc_font_text_size(font, what.c_str());
+	if (!label_size.IsValid())
+	{
+		return;
+	}
 
 	// background
 	render_box(
@@ -112,12 +131,22 @@ void CGUIWindowRendering::render_text_with_background(ImDrawList* current, ImFon
 
 void CGUIWindowRendering::render_box(ImDrawList* current, const Vector2D& top_left, const Vector2D& bottom_right, const CColor& color, float rounding)
 {
+	if (!top_left.IsValid() || !bottom_right.IsValid() || !isfinite(rounding))
+	{
+		return;
+	}
+
 	current->AddRectFilled(top_left, bottom_right, color.as_u32(), rounding);
 }
 
 void CGUIWindowRendering::render_box_outline(ImDrawList* current, const Vector2D& top_left, const Vector2D& bottom_right, const CColor& color, float rounding,
 											 const CColor& outline_color, float outline_thickness)
 {
+	if (!top_left.IsValid() || !bottom_right.IsValid() || !isfinite(rounding) || !isfinite(outline_thickness))
+	{
+		return;
+	}
+
 	// contents
 	current->AddRectFilled(top_left, bottom_right, color.as_u32(), rounding);
 
@@ -128,10 +157,20 @@ void CGUIWindowRendering::render_box_outline(ImDrawList* current, const Vector2D
 void CGUIWindowRendering::render_quad(ImDrawList* current, const Vector2D& top_left, const Vector2D& top_right, 
 									  const Vector2D& bottom_right, const Vector2D& bottom_left, const CColor& color)
 {
+	if (!top_left.IsValid() || !top_right.IsValid() || !bottom_right.IsValid() || !bottom_left.IsValid())
+	{
+		return;
+	}
+
 	current->AddQuadFilled(top_left, top_right, bottom_right, bottom_left, color.as_u32());
 }
 
 void CGUIWindowRendering::render_circle(ImDrawList* current, const Vector2D& center, float radius, int num_segments, const CColor& color, float thicc)
 {
+	if (!center.IsValid() || !isfinite(radius) || radius <= 0.0f || !isfinite(thicc))
+	{
+		return;
+	}
+
 	current->AddCircle(center, radius, color.as_u32(), num_segments, thicc);
 }

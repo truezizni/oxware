@@ -80,6 +80,43 @@ CColor CGenericPlayer::get_color_based_on_team() const
 	}
 }
 
+hl::TeamName CGenericPlayer::get_team() const
+{
+	if (m_extra_playerinfo)
+	{
+		auto team = (hl::TeamName)m_extra_playerinfo->teamnumber;
+
+		// on some servers (and on spectate transitions) the teamnumber of players outside
+		// the pvs flickers into unassigned, which used to make the esp drop enemy boxes.
+		// anything other than unassigned is authoritative, keep it as-is.
+		if (team == hl::TERRORIST || team == hl::CT || team == hl::SPECTATOR)
+		{
+			return team;
+		}
+	}
+
+	// fallback: the engine keeps the model name from each player's userinfo up to date
+	// (pvs-independent), so figure the team out from it.
+	if (m_playerinfo && m_playerinfo->model[0])
+	{
+		const char* model = m_playerinfo->model;
+
+		if (!_stricmp(model, "terror") || !_stricmp(model, "leet") || !_stricmp(model, "arctic") ||
+			!_stricmp(model, "guerilla") || !_stricmp(model, "militia"))
+		{
+			return hl::TERRORIST;
+		}
+
+		if (!_stricmp(model, "urban") || !_stricmp(model, "gsg9") || !_stricmp(model, "gign") ||
+			!_stricmp(model, "sas") || !_stricmp(model, "vip") || !_stricmp(model, "spetsnaz"))
+		{
+			return hl::CT;
+		}
+	}
+
+	return hl::UNASSIGNED;
+}
+
 std::string CGenericPlayer::get_team_as_string() const
 {
 	if (!m_extra_playerinfo)
@@ -143,6 +180,12 @@ bool CGenericPlayer::is_local_friend_with() const
 		return false;
 	}
 
+	if (!CHLInterfaceHook::the().ISteamFriends())
+	{
+		// non-steam game, steam interfaces aren't available.
+		return false;
+	}
+
 	auto relationship = CHLInterfaceHook::the().ISteamFriends()->GetFriendRelationship(m_playerinfo->m_nSteamID);
 	return relationship == hl::k_EFriendRelationshipFriend;
 }
@@ -151,6 +194,12 @@ std::string CGenericPlayer::get_steam_persona_name() const
 {
 	if (COxWare::the().get_build_number() < 8684)
 	{
+		return "";
+	}
+
+	if (!CHLInterfaceHook::the().ISteamFriends())
+	{
+		// non-steam game, steam interfaces aren't available.
 		return "";
 	}
 
@@ -171,6 +220,12 @@ hl::EPersonaState CGenericPlayer::get_persona_state() const
 {
 	if (COxWare::the().get_build_number() < 8684)
 	{
+		return hl::k_EPersonaStateMax;
+	}
+
+	if (!CHLInterfaceHook::the().ISteamFriends())
+	{
+		// non-steam game, steam interfaces aren't available.
 		return hl::k_EPersonaStateMax;
 	}
 

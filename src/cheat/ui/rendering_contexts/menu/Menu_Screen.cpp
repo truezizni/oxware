@@ -77,6 +77,12 @@ void MenuChilden::Screen::ESP::contents()
 				CUIMenuWidgets::the().add_checkbox("Enable ##player", &esp_player_enable);
 				CUIMenuWidgets::the().add_checkbox("Show name", &esp_player_name);
 				CUIMenuWidgets::the().add_checkbox("Details", &esp_player_details);
+				CUIMenuWidgets::the().feature_enabled_section(
+				&esp_player_draw_stale,
+				[]()
+				{
+					CUIMenuWidgets::the().add_slider("Behind wall", "%0.1f sec", &esp_player_stale_time);
+				}, "Draw behind wall");
 			});
 
 		g_gui_widgets_i->add_tab_item(
@@ -107,6 +113,22 @@ void MenuChilden::Screen::ESP::contents()
 
 		g_gui_widgets_i->end_tab();
 	});
+	});
+}
+
+void MenuChilden::Screen::Aimbot::contents()
+{
+	CUIMenuWidgets::the().feature_enabled_section(
+	&aimbot_enable,
+	[]()
+	{
+		CUIMenuWidgets::the().add_listbox("Aim key", &aimbot_key, { "Mouse1", "Mouse2", "Mouse3", "Mouse4", "Mouse5", "Shift", "Ctrl", "Alt", "Caps lock", "F" });
+		CUIMenuWidgets::the().add_slider("FOV", "%0.0f deg", &aimbot_fov);
+		CUIMenuWidgets::the().add_slider("Smoothing", "%0.0f", &aimbot_smoothing, "instant");
+		CUIMenuWidgets::the().add_listbox("Aim point", &aimbot_aim_point, { "Head", "Neck", "Chest" });
+		CUIMenuWidgets::the().add_checkbox("Ignore teammates", &aimbot_ignore_team);
+		CUIMenuWidgets::the().add_checkbox("Only visible", &aimbot_only_visible);
+		CUIMenuWidgets::the().add_checkbox("Recoil compensation", &aimbot_recoil_comp);
 	});
 }
 

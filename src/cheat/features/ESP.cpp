@@ -42,11 +42,52 @@ VarBoolean esp_player_teammates("esp_player_teammates", "Player esp for teammate
 VarBoolean esp_player_details("esp_player_details", "Renders details about the player", false); 
 
 VarBoolean esp_sound_enable("esp_sound_enable", "Toggles sound esp", false);
+// opt-in: keep the esp box on the last known position for a while after the player goes out of pvs.
+VarBoolean esp_player_draw_stale("esp_player_draw_stale", "Keep the esp box for a while on the last known position after the player goes out of pvs (faded)", false);
+// how long to keep the esp box on the last known position after the player goes out of pvs.
+// 0 = keep it until the player comes back to pvs or disconnects.
+VarFloat esp_player_stale_time("esp_player_stale_time", "How long (seconds) to keep the esp box on the last known position after the player goes out of pvs. 0 = forever", 5.0f, 0.0f, 30.0f);
 VarFloat esp_sound_interval("esp_sound_interval", "Time of which the esp node is alive", 1.0f, 0.5f, 5.0f);
 VarBoolean esp_sound_filter_local("esp_sound_filter_local", "Doesn't apply sound esp on local player", true);
 VarBoolean esp_sound_resolver("esp_sound_resolver", "Tries to resolve entity indexes when anti-cheat is used", true);
 VarInteger esp_sound_resolver_distace("esp_sound_resolver_distace", "How far you want to resolve to", 64, 20, 100);
 VarInteger esp_sound_type("esp_sound_type", "Sound ESP type", 0, 0, 2);
+
+// TEMPORARY ESP diagnostics (remove once the esp regression is fixed)
+static uint32_t s_esp_diag_last = 0;
+static uint32_t s_esp_drawn = 0;
+static uint32_t s_esp_rej[9] = {};
+static uint32_t s_esp_boxfail[4] = {};
+
+static void esp_diag_tick()
+{
+	uint32_t now = GetTickCount();
+	if (now - s_esp_diag_last < 5000)
+	{
+		return;
+	}
+	s_esp_diag_last = now;
+
+	auto cls = CMemoryHookMgr::the().cls();
+	auto cl = CMemoryHookMgr::the().cl().get();
+
+	CConsole::the().info(
+		"[ESP diag] en={} pen={} epen={} sen={} players={} entities={} sounds={} connected={} specmap={} state={} level='{}' drawn={} "
+		"rej[invalid={} dead={} local={} spec={} noinfo={} zero={} stale={} team={} box={}] "
+		"boxfail[origin={} w2s={} bad2d={} metrics={}]",
+		esp_enable.get_value(), esp_player_enable.get_value(), esp_entity_enable.get_value(), esp_sound_enable.get_value(),
+		CEntityMgr::the().m_known_players.size(), CEntityMgr::the().m_known_entities.size(), CSoundEsp::the().m_stepsounds.size(),
+		cls ? CGameUtil::the().is_fully_connected() : false,
+		(cl && cls) ? CLocalState::the().is_in_spectator_mapview() : false,
+		cls ? (int)cls->state : -1, (cl && cl->levelname) ? cl->levelname : "?",
+		s_esp_drawn,
+		s_esp_rej[0], s_esp_rej[1], s_esp_rej[2], s_esp_rej[3], s_esp_rej[4], s_esp_rej[5], s_esp_rej[6], s_esp_rej[7], s_esp_rej[8],
+		s_esp_boxfail[0], s_esp_boxfail[1], s_esp_boxfail[2], s_esp_boxfail[3]);
+
+	s_esp_drawn = 0;
+	for (auto& v : s_esp_rej) v = 0;
+	for (auto& v : s_esp_boxfail) v = 0;
+}
 
 void CESP::initialize_gui()
 {
@@ -54,6 +95,8 @@ void CESP::initialize_gui()
 	COxWareUI::the().add_background_rendering_constrain(
 		[this]() 
 		{
+			esp_diag_tick();
+
 			return esp_enable.get_value() && 
 				((esp_player_enable.get_value() && !CEntityMgr::the().m_known_players.empty()) ||
 				 (esp_entity_enable.get_value() && !CEntityMgr::the().m_known_entities.empty()) ||
@@ -142,15 +185,54 @@ void CESP::render_bomb_info()
 bool CESP::render_player_esp(int index, const CGenericPlayer& player)
 {
 	// check if the player is valid
-	if (!player.is_valid() || !player.is_alive() || player.is_out_of_update_for(1.0f) || player.is_local_player() || player.is_local_spectating())
+	if (!player.is_valid() || !player.is_alive() || player.is_local_player() || player.is_local_spectating())
 	{
+		if (!player.is_valid()) s_esp_rej[0]++;
+		else if (!player.is_alive()) s_esp_rej[1]++;
+		else if (player.is_local_player()) s_esp_rej[2]++;
+		else s_esp_rej[3]++;
+		return false;
+	}
+
+	// the player is no longer on the server.
+	auto pinfo = player.get_playerinfo();
+	if (!pinfo || !pinfo->name[0])
+	{
+		s_esp_rej[4]++;
 		return false;
 	}
 
 	auto cl_ent = player.cl_entity();
 	if (cl_ent->origin.IsZero())
 	{
+		s_esp_rej[5]++;
 		return false;
+	}
+
+	//
+	// when the player goes out of pvs (behind a wall, in another room, etc..), the engine stops
+	// sending state updates for him, and the origin stays on the last known position forever.
+	// that is what caused "ghost boxes on empty spots" - so by default, drop the box as soon as
+	// updates stop. only when esp_player_draw_stale is enabled, keep it for some time, faded out.
+	//
+	// note: a stale_time of 0 keeps the box until the player comes back to pvs or disconnects.
+	//
+	bool stale = false;
+
+	if (player.is_out_of_update_for(0.5f))
+	{
+		float stale_time = esp_player_stale_time.get_value();
+
+		if (!esp_player_draw_stale.get_value() || (stale_time > 0.0f && player.is_out_of_update_for(stale_time)))
+		{
+			// the player is not being updated anymore and either stale drawing is off
+			// entirely, or the keep-time ran out.
+			s_esp_rej[6]++;
+			return false;
+		}
+
+		// faded box = last known position, the player is not in pvs.
+		stale = true;
 	}
 
 #if 0
@@ -165,14 +247,24 @@ bool CESP::render_player_esp(int index, const CGenericPlayer& player)
 
 	if (!decide_player_enemy(&esp_player_enemy, &esp_player_teammates, index))
 	{
+		s_esp_rej[7]++;
 		return false;
 	}
 
 	ESPBoxMetrics metrics;
-	if (origin_to_2d_box(cl_ent->origin, player.get_bounding_box_min(), player.get_bounding_box_max(), 
+	if (origin_to_2d_box(cl_ent->origin, player.get_bounding_box_min(), player.get_bounding_box_max(),
 						 get_playerbox_ratio(&player), metrics))
 	{
-		render_esp_box(metrics, player.get_color_based_on_team());
+		s_esp_drawn++;
+
+		CColor box_color = player.get_color_based_on_team();
+		if (stale)
+		{
+			// faded box = last known position, the player is not in pvs.
+			box_color.a *= 0.4f;
+		}
+
+		render_esp_box(metrics, box_color);
 
 		//
 		// player name
@@ -197,6 +289,10 @@ bool CESP::render_player_esp(int index, const CGenericPlayer& player)
 		{
 			render_esp_details(metrics, player);
 		}
+	}
+	else
+	{
+		s_esp_rej[8]++;
 	}
 
 	return true;
@@ -425,8 +521,9 @@ bool CESP::render_planted_bomb_esp(const BombInfo& bomb_info)
 bool CESP::origin_to_2d_box(const Vector& origin, const Vector& min, const Vector& max, float box_aspect, ESPBoxMetrics& metrics)
 {
 	// filter out invalid origins
-	if (origin.IsZero())
+	if (!origin.IsValid() || origin.IsZero())
 	{
+		s_esp_boxfail[0]++;
 		return false;
 	}
 
@@ -441,19 +538,40 @@ bool CESP::origin_to_2d_box(const Vector& origin, const Vector& min, const Vecto
 	Vector box_bot3d = origin + Vector(0.0f, 0.0f, bbox_min.z);
 
 	Vector2D box_top2d, box_bot2d;
-	if (!CGameUtil::the().world_to_screen(box_top3d, box_top2d) || !CGameUtil::the().world_to_screen(box_bot3d, box_bot2d))
+	// allow offscreen points here, otherwise esp boxes blink whenever the player walks near
+	// the edge of the screen (one of the two box points leaves the viewport bounds).
+	if (!CGameUtil::the().world_to_screen(box_top3d, box_top2d, true) || !CGameUtil::the().world_to_screen(box_bot3d, box_bot2d, true))
 	{
+		s_esp_boxfail[1]++;
+		return false;
+	}
+
+	if (!box_top2d.IsValid() || !box_bot2d.IsValid())
+	{
+		s_esp_boxfail[2]++;
 		return false;
 	}
 
 	// add the artifical aspect ratio, if we set one
 	if (aspect_ratio_enable.get_value())
 	{
-		box_aspect *= 1.0f / aspect_ratio_value.get_value();
+		float aspect_value = aspect_ratio_value.get_value();
+		if (!isfinite(aspect_value) || aspect_value == 0.0f)
+		{
+			s_esp_boxfail[3]++;
+			return false;
+		}
+		box_aspect *= 1.0f / aspect_value;
 	}
 
 	metrics.box_tall_half = box_bot2d.y - box_top2d.y;
 	metrics.box_wide_half = metrics.box_tall_half * box_aspect;
+
+	if (!isfinite(metrics.box_tall_half) || !isfinite(metrics.box_wide_half))
+	{
+		s_esp_boxfail[3]++;
+		return false;
+	}
 
 	metrics.box_topleft = { box_top2d[0] - metrics.box_wide_half, box_top2d[1] };
 	metrics.box_topright = { box_top2d[0] + metrics.box_wide_half, box_top2d[1] };
@@ -493,6 +611,8 @@ void CESP::render_esp_details(const ESPBoxMetrics& metrics, const CGenericPlayer
 	label += std::format("id: {}\n", player.cl_entity()->index);
 	label += std::format("mins/maxs: {} {}\n", player.get_bounding_box_min(), player.get_bounding_box_max());
 	label += std::format("movetype: {}\n", player.cl_entity()->curstate.movetype);
+	label += std::format("team: {} ({})\n", player.get_team_as_string(), (int)player.get_team());
+	label += std::format("enemy_st: {}\n", CGameUtil::the().is_player_on_enemy_team(player.cl_entity()->index));
 //	label += std::format("activity: {}\n", player.);
 
 	Vector2D label_top_right = { metrics.box_topright.x + 3.0f, metrics.box_topright.y };

@@ -537,6 +537,63 @@ std::pair<uintptr_t, uintptr_t> CLibraryLoader::get_loaded_dll_address_space(con
 			}
 			case SPACE_CODE:
 			{
+				//
+				// BaseOfCode/SizeOfCode inside the optional header cannot be trusted.
+				// some custom engines (like the NextClient hw.dll) ship with a bogus BaseOfCode
+				// which makes the search miss the whole code section. derive the code address
+				// space from the section table instead.
+				//
+				auto collect_code_space = [&](bool code_sections_only) -> std::pair<uintptr_t, uintptr_t>
+				{
+					uintptr_t code_begin = 0, code_end = 0;
+					auto sections = IMAGE_FIRST_SECTION(nt_hdrs);
+
+					for (WORD i = 0; i < nt_hdrs->FileHeader.NumberOfSections; i++)
+					{
+						const auto& sec = sections[i];
+
+						if (code_sections_only)
+						{
+							// real code sections (.text). this skips stub sections like
+							// ntdll's .textbss, which is marked executable but holds no code.
+							if (!(sec.Characteristics & IMAGE_SCN_CNT_CODE))
+								continue;
+						}
+						else
+						{
+							if (!(sec.Characteristics & IMAGE_SCN_MEM_EXECUTE) ||
+								(sec.Characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA))
+								continue;
+						}
+
+						uintptr_t s = start + sec.VirtualAddress;
+						uintptr_t e = s + std::max(sec.Misc.VirtualSize, sec.SizeOfRawData);
+
+						if (!code_begin || s < code_begin)
+							code_begin = s;
+						if (e > code_end)
+							code_end = e;
+					}
+
+					if (code_begin && code_end > code_begin)
+					{
+						return { code_begin, code_end };
+					}
+
+					return {};
+				};
+
+				if (auto space = collect_code_space(true); space.first)
+				{
+					return space;
+				}
+
+				if (auto space = collect_code_space(false); space.first)
+				{
+					return space;
+				}
+
+				// fallback: old behavior
 				start = start + nt_hdrs->OptionalHeader.BaseOfCode;
 				uintptr_t end = start + nt_hdrs->OptionalHeader.SizeOfCode;
 				return std::make_pair(start, end);

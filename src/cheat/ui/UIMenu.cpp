@@ -249,7 +249,7 @@ void CUIMenu::on_initialize()
 					new MenuChilden::World::Backtrack({ "Backtrack", CMenuStyle::calc_child_size(105) }),
 					new MenuChilden::World::SmokeVisuals({ "Smoke visuals", CMenuStyle::calc_child_size(180) }),
 					new MenuChilden::World::NonSteamFpsFix({ "Non-steam fps fix", CMenuStyle::calc_child_size(150) }),
-					new MenuChilden::World::WorldVisuals({ "World visuals", CMenuStyle::calc_child_size(225) }),
+					new MenuChilden::World::WorldVisuals({ "World visuals", CMenuStyle::calc_child_size(265) }),
 					new MenuChilden::World::EnvironmentalEffects({ "Environmental effects", CMenuStyle::calc_child_size(300) }),
 				}}
 			}}
@@ -1220,6 +1220,12 @@ void MenuChilden::World::NonSteamFpsFix::contents()
 
 void MenuChilden::World::WorldVisuals::contents()
 {
+	// standalone so that it works even without the whole world visuals feature.
+	CUIMenuWidgets::the().add_checkbox("Remove fog", &world_visuals_no_fog);
+	CUIMenuWidgets::the().add_checkbox("Fullbright", &world_visuals_fullbright);
+
+	g_gui_widgets_i->add_separtor_with_text("Dimlight");
+
 	CUIMenuWidgets::the().feature_enabled_section(
 	&world_visuals_enable,
 	[]()

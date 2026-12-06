@@ -64,6 +64,15 @@ protected:
 	virtual bool install_using_exported_name(const char* export_name);
 	virtual bool install_using_memory_address(uintptr_t* memory_address, size_t dereference_count = 0, const std::function<void(uintptr_t** address)>& modify_address = NULL);
 
+	//
+	// workaround for engines that patch their own code at runtime (such as NextClient,
+	// which hooks engine functions by overwriting their first bytes with a JMP).
+	// in such cases the pattern no longer exists inside the loaded image, but is
+	// still present inside the module's on-disk file image. this searches the file
+	// instead and translates the result into the live address space.
+	//
+	bool install_using_bytepattern_from_disk(const CBaseBytePattern& pattern, size_t dereference_count);
+
 private:
 	//
 	// convenience code
@@ -184,10 +193,30 @@ inline bool GenericMemoryHook<T>::install_using_bytepattern(size_t dereference_c
 	}
 
 	m_address = p.search_in_loaded_address_space(base, end);
-	if (!m_address) 
+	if (!m_address)
 	{
-		on_hook_install_fail("Byte pattern inside the module couldn't be found!");
-		return false;
+		//
+		// the pattern is not present inside the live memory image. this happens when the
+		// engine patches its own code at runtime (e.g. NextClient hooks engine functions
+		// by overwriting their first bytes with a JMP), which destroys the pattern bytes.
+		// as a workaround, search inside the module's on-disk file image instead, where
+		// the original code still lives.
+		//
+		CConsole::the().info("Pattern not found inside the live image, trying the on-disk file image...");
+
+		if (!install_using_bytepattern_from_disk(p, dereference_count))
+		{
+			on_hook_install_fail("Byte pattern inside the module couldn't be found!");
+			return false;
+		}
+
+		if (modify_address)
+		{
+			modify_address(&m_address);
+		}
+
+		on_hook_install_success();
+		return true;
 	}
 
 	// dereference it to get the base address of it
@@ -202,6 +231,221 @@ inline bool GenericMemoryHook<T>::install_using_bytepattern(size_t dereference_c
 	}
 
 	on_hook_install_success();
+	return true;
+}
+
+template<typename T>
+inline bool GenericMemoryHook<T>::install_using_bytepattern_from_disk(const CBaseBytePattern& pattern, size_t dereference_count)
+{
+	HMODULE module = GetModuleHandleW(m_module_name.c_str());
+	if (!module)
+	{
+		CConsole::the().error("disk fallback: module not loaded, cannot search inside its file image.");
+		return false;
+	}
+
+	wchar_t file_path[MAX_PATH];
+	if (!GetModuleFileNameW(module, file_path, MAX_PATH))
+	{
+		CConsole::the().error("disk fallback: couldn't get the module file path.");
+		return false;
+	}
+
+	// read the entire file image
+	std::vector<uint8_t> file_image;
+	{
+		HANDLE file = CreateFileW(file_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+		if (file == INVALID_HANDLE_VALUE)
+		{
+			CConsole::the().error("disk fallback: couldn't open '{}'.", CStringTools::the().utf16_to_utf8(file_path));
+			return false;
+		}
+
+		LARGE_INTEGER file_size = {};
+		if (GetFileSizeEx(file, &file_size) && file_size.QuadPart > 0 && file_size.QuadPart < 0x10000000)
+		{
+			file_image.resize((size_t)file_size.QuadPart);
+
+			DWORD read = 0;
+			if (!ReadFile(file, file_image.data(), (DWORD)file_image.size(), &read, NULL) || read != file_image.size())
+			{
+				file_image.clear();
+			}
+		}
+
+		CloseHandle(file);
+	}
+
+	if (file_image.empty())
+	{
+		CConsole::the().error("disk fallback: couldn't read the file image of '{}'.", CStringTools::the().utf16_to_utf8(file_path));
+		return false;
+	}
+
+	//
+	// parse the PE headers of the file image. we need the section table to translate
+	// file offsets to RVAs, and the image base to relocate embedded pointers, since
+	// they are linked against the preferred image base, not where the module actually
+	// got loaded at.
+	//
+	if (file_image.size() < 0x400 || file_image[0] != 'M' || file_image[1] != 'Z')
+	{
+		CConsole::the().error("disk fallback: not a valid PE file image.");
+		return false;
+	}
+
+	auto read_u16 = [&file_image](size_t off) -> uint16_t
+	{
+		return *(const uint16_t*)(const void*)&file_image[off];
+	};
+
+	auto read_u32 = [&file_image](size_t off) -> uint32_t
+	{
+		return *(const uint32_t*)(const void*)&file_image[off];
+	};
+
+	uint32_t e_lfanew = read_u32(0x3C);
+	if (e_lfanew + 0x200 > file_image.size() || read_u32(e_lfanew) != 0x00004550) // 'PE\0\0'
+	{
+		CConsole::the().error("disk fallback: invalid PE header.");
+		return false;
+	}
+
+	uint16_t number_of_sections = read_u16(e_lfanew + 6);
+	uint16_t size_of_optional_header = read_u16(e_lfanew + 20);
+	uintptr_t preferred_image_base = read_u32(e_lfanew + 24 + 28);
+	uint32_t size_of_image = read_u32(e_lfanew + 24 + 56);
+
+	size_t section_table = e_lfanew + 24 + size_of_optional_header;
+
+	// file offset -> RVA. returns a negative value when the offset doesn't map anywhere.
+	auto file_offset_to_rva = [&](size_t off) -> intptr_t
+	{
+		for (uint16_t i = 0; i < number_of_sections; i++)
+		{
+			const uint8_t* sec = &file_image[section_table + i * sizeof(IMAGE_SECTION_HEADER)];
+			uint32_t virtual_address = *(const uint32_t*)(const void*)(sec + 12);
+			uint32_t size_of_raw_data = *(const uint32_t*)(const void*)(sec + 16);
+			uint32_t pointer_to_raw_data = *(const uint32_t*)(const void*)(sec + 20);
+
+			if (size_of_raw_data && off >= pointer_to_raw_data && off < (size_t)pointer_to_raw_data + size_of_raw_data)
+			{
+				return (intptr_t)(virtual_address + (off - pointer_to_raw_data));
+			}
+		}
+
+		return -1;
+	};
+
+	// RVA -> file offset. returns a negative value when the RVA has no raw data backing (e.g. .bss).
+	auto rva_to_file_offset = [&](uint32_t rva) -> intptr_t
+	{
+		for (uint16_t i = 0; i < number_of_sections; i++)
+		{
+			const uint8_t* sec = &file_image[section_table + i * sizeof(IMAGE_SECTION_HEADER)];
+			uint32_t virtual_size = *(const uint32_t*)(const void*)(sec + 8);
+			uint32_t virtual_address = *(const uint32_t*)(const void*)(sec + 12);
+			uint32_t size_of_raw_data = *(const uint32_t*)(const void*)(sec + 16);
+			uint32_t pointer_to_raw_data = *(const uint32_t*)(const void*)(sec + 20);
+
+			uint32_t vsize = virtual_size ? virtual_size : size_of_raw_data;
+			if (rva >= virtual_address && rva < virtual_address + vsize)
+			{
+				if (!size_of_raw_data || (rva - virtual_address) >= size_of_raw_data)
+				{
+					return -1;
+				}
+
+				return (intptr_t)(pointer_to_raw_data + (rva - virtual_address));
+			}
+		}
+
+		return -1;
+	};
+
+	// search for the pattern inside the file image
+	uintptr_t match = pattern.search_in_buffer(file_image.data(), file_image.size());
+	if (!match)
+	{
+		CConsole::the().error("disk fallback: pattern not found inside the file image of '{}' either.",
+							  CStringTools::the().utf16_to_utf8(file_path));
+		return false;
+	}
+
+	CConsole::the().info("Pattern found inside the file image at file offset 0x{:08X}, resolving pointers from disk...", match);
+
+	//
+	// resolve the pointer chain. each dereference reads a pointer from the file image,
+	// which is linked against the preferred image base, so it must be translated into
+	// the live address space via the relocation delta of the loaded module.
+	//
+	uintptr_t live_module_base = (uintptr_t)module;
+	uintptr_t position = match; // position inside the file image
+	uintptr_t result_rva = 0;
+
+	for (size_t i = 0; i <= dereference_count; i++)
+	{
+		// where does the current position live inside the live address space?
+		intptr_t current_rva = file_offset_to_rva(position);
+		if (current_rva < 0)
+		{
+			CConsole::the().error("disk fallback: file offset 0x{:08X} doesn't map into the section table.", position);
+			return false;
+		}
+		result_rva = (uintptr_t)current_rva;
+
+		if (i == dereference_count)
+		{
+			break;
+		}
+
+		// read the pointer this entry holds, from the disk image
+		if (position + sizeof(uintptr_t) > file_image.size())
+		{
+			CConsole::the().error("disk fallback: read past the end of the file image.");
+			return false;
+		}
+
+		uintptr_t value = *(const uintptr_t*)(const void*)&file_image[position];
+		if (!value)
+		{
+			CConsole::the().error("disk fallback: nullptr inside the pointer chain.");
+			return false;
+		}
+
+		// pointers are linked against the preferred image base, translate them.
+		uintptr_t pointed_rva = value >= preferred_image_base ? value - preferred_image_base : value;
+		if (pointed_rva >= size_of_image)
+		{
+			CConsole::the().error("disk fallback: pointer 0x{:08X} points outside of the image.", value);
+			return false;
+		}
+
+		if (i + 1 == dereference_count)
+		{
+			//
+			// this is the final target of the chain. it may very well live inside a
+			// zero-initialized region (such as the bss part of .data) which has no raw
+			// data inside the file, and that's fine — we don't read anything from it,
+			// the runtime address is all we need.
+			//
+			result_rva = pointed_rva;
+			break;
+		}
+
+		// intermediate targets must be readable from the file, since the next pointer
+		// inside the chain is stored there.
+		intptr_t next_position = rva_to_file_offset((uint32_t)pointed_rva);
+		if (next_position < 0)
+		{
+			CConsole::the().error("disk fallback: RVA 0x{:08X} has no raw data backing inside the file.", pointed_rva);
+			return false;
+		}
+
+		position = (uintptr_t)next_position;
+	}
+
+	m_address = reinterpret_cast<uintptr_t*>(live_module_base + result_rva);
 	return true;
 }
 

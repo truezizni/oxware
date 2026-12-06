@@ -218,6 +218,10 @@ void APIENTRY glBegin_FnDetour_t::glBegin(GLenum mode)
 	{
 		if (CGameUtil::the().is_fully_connected())
 		{
+			// the engine (or the map via env_fog) can enable fog at any point of the rendering, so
+			// keep it disabled on every primitive being drawn. fog is permanently disabled.
+			glDisable(GL_FOG);
+
 			if (world_visuals_dimlight_world.get_value() && mode == GL_POLYGON)
 			{
 				CWorldVisuals::the().dim();
@@ -419,6 +423,9 @@ void CL_CreateMove_FnDetour_t::CL_CreateMove(float frametime, hl::usercmd_t *cmd
 			CAutomation::the().update();
 
 			CMovement::the().update_clientmove(frametime, cmd);
+
+			// aim at the best fitting target (modifies the usercmd viewangles).
+			CAimbot::the().update_clientmove(frametime, cmd);
 		}
 
 #if 0 // force weather

@@ -131,6 +131,9 @@
     <ClCompile Include="..\public\BaseVariable.cpp">
       <Filter>public</Filter>
     </ClCompile>
+    <ClCompile Include="features\Aimbot.cpp">
+      <Filter>src\features</Filter>
+    </ClCompile>
     <ClCompile Include="features\BulletTrace.cpp">
       <Filter>src\features</Filter>
     </ClCompile>
@@ -464,6 +467,9 @@
     </ClInclude>
     <ClInclude Include="..\public\BaseVariable.h">
       <Filter>public</Filter>
+    </ClInclude>
+    <ClInclude Include="features\Aimbot.h">
+      <Filter>src\features</Filter>
     </ClInclude>
     <ClInclude Include="features\BulletTrace.h">
       <Filter>src\features</Filter>

@@ -34,6 +34,7 @@ extern VarBoolean mdlchams_enable;
 
 extern VarBoolean mdlchams_flatshaded;
 extern VarBoolean mdlchams_blend;
+extern VarBoolean mdlchams_wallhook;
 
 extern VarBoolean mdlchams_rainbow;
 extern VarInteger mdlchams_rainbow_speed;

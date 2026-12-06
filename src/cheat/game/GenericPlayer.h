@@ -48,7 +48,7 @@ public:
 
 	CColor get_color_based_on_team() const;
 
-	hl::TeamName get_team() const { return m_extra_playerinfo ? (hl::TeamName)m_extra_playerinfo->teamnumber : hl::UNASSIGNED; }
+	hl::TeamName get_team() const;
 	std::string get_team_as_string() const;
 
 	bool is_local_player() const;

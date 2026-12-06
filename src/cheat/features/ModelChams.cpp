@@ -33,6 +33,7 @@ VarBoolean mdlchams_enable("mdlchams_enable", "Enables model chams", false);
 // properties
 VarBoolean mdlchams_flatshaded("mdlchams_flatshaded", "Enables flat-shaded chams", false);
 VarBoolean mdlchams_blend("mdlchams_blend", "Enables chams blend", false);
+VarBoolean mdlchams_wallhook("mdlchams_wallhook", "Draws chammed models through walls (depth test disabled)", false);
 VarBoolean mdlchams_rainbow("mdlchams_rainbow", "Enables rainbow chams colors", false);
 VarInteger mdlchams_rainbow_speed("mdlchams_rainbow_speed", "Speed of the rainbow color changer", 1, 1, 5);
 
@@ -481,6 +482,13 @@ void ChammedModel::process_studio_drawpoints_pre()
 			break;
 		}
 	}
+
+	if (mdlchams_wallhook.get_value())
+	{
+		// draw this model over everything, including world geometry. classic
+		// goldsrc wallhook.
+		glDisable(GL_DEPTH_TEST);
+	}
 }
 
 void ChammedModel::process_studio_drawpoints_post()
@@ -510,6 +518,12 @@ void ChammedModel::process_studio_drawpoints_post()
 		{
 			break;
 		}
+	}
+
+	if (mdlchams_wallhook.get_value())
+	{
+		// restore depth testing after the wallhooked model has been drawn.
+		glEnable(GL_DEPTH_TEST);
 	}
 }
 

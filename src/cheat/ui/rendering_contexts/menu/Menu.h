@@ -422,6 +422,7 @@ struct MenuChilden
 	{
 		DECL_CHILD(FlashbangFade);
 		DECL_CHILD(ESP);
+		DECL_CHILD(Aimbot);
 		DECL_CHILD(CustomCrosshair);
 		DECL_CHILD(ClShowFPSEnhancement);
 		DECL_CHILD(MovementInfo);

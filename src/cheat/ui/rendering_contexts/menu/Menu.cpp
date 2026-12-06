@@ -80,6 +80,7 @@ void CUIMenu::on_initialize()
 				auto& tab_screen_main = tab_screen.m_sections["main"];
 				tab_screen_main.m_children.push_back(new MenuChilden::Screen::FlashbangFade({ "Flashbang fade", 90, true }));
 				tab_screen_main.m_children.push_back(new MenuChilden::Screen::ESP({ "🔳 ESP", 290, true }));
+				tab_screen_main.m_children.push_back(new MenuChilden::Screen::Aimbot({ "🎯 Aimbot", 250, true }));
 				tab_screen_main.m_children.push_back(new MenuChilden::Screen::CustomCrosshair({ "➕ Custom crosshair", 265, true }));
 				tab_screen_main.m_children.push_back(new MenuChilden::Screen::ClShowFPSEnhancement({ "cl_showfps enhancement", 130, true }));
 				tab_screen_main.m_children.push_back(new MenuChilden::Screen::MovementInfo({ "Movement info", 150, true }));

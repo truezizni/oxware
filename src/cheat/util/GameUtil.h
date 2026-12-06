@@ -67,7 +67,9 @@ public:
 
 	// convert world 3d coordinates to 2d screen coordinates
 	// retuns true if coordinates are clipped within main viewsport
-	bool world_to_screen(Vector world, Vector2D& screen);
+	// when allow_offscreen is set, points outside of the viewport are valid too (esp boxes
+	// use this, otherwise their boxes would blink whenever a corner leaves the screen).
+	bool world_to_screen(Vector world, Vector2D& screen, bool allow_offscreen = false);
 
 	// an equivalent to CL_IsPlayerIndex().
 	bool is_player_index(int index);

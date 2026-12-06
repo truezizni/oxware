@@ -249,6 +249,12 @@ bool CSteamIDUtil::is_using_sid_changer(Steam3ID_t steam3_id)
 	}
 
 	// if this fails and the user is steam user, he is using steamid changer
+	if (!CHLInterfaceHook::the().ISteamFriends())
+	{
+		// non-steam game, steam interfaces aren't available.
+		return false;
+	}
+
 	int image_id = CHLInterfaceHook::the().ISteamFriends()->GetMediumFriendAvatar(steam3_id.m_unAll64Bits);
 
 	return image_id == 0;
